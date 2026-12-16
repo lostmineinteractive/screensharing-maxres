@@ -30,11 +30,18 @@ Uninstall: `./install.sh uninstall`
 ## How it works
 
 - Listens for display reconfiguration events, and also polls every 10 s as a backup.
-- When a display whose name matches `Screen Sharing|Virtual` appears, it waits 2 s, then picks
-  the mode with the largest "looks like" size. Ties go to more pixels, then the higher refresh rate.
+- When a display whose name matches `Screen Sharing|Virtual` appears, it waits until the display
+  has been online for 5 s, then picks the mode with the largest "looks like" size. Ties go to more pixels, then the higher refresh rate.
   It applies that mode and enables dynamic resolution.
-- It acts once per connection, so manual changes during a session are left alone. Reconnecting
-  applies it again.
+- For the next 60 s it checks the display every 3 s. If macOS has reverted the change (dynamic
+  resolution switched off, or the mode is no longer max while dynamic resolution is unavailable),
+  it applies the change again. Once dynamic resolution is on, the mode follows the client window and
+  is left alone.
+- After that window it leaves the display alone, so manual changes later in the session stick.
+  Reconnecting applies it again.
+- While no session is connected it remembers the resolution of each of this Mac's own displays.
+  When the session display goes away, it waits 5 s and puts any display whose resolution changed
+  back to what it was, re-checking for 60 s in case macOS changes it again.
 - Only High Performance sessions create a virtual display. Standard connections are ignored.
 
 ## Commands
@@ -46,7 +53,9 @@ ss-maxres watch   # run continuously (what the LaunchAgent does)
 ```
 
 Environment variables: `SS_DISPLAY_MATCH` (name regex), `SS_ENABLE_DYNAMIC=0` (skip the
-dynamic step), `SS_SETTLE_SECONDS` (delay before acting).
+dynamic step), `SS_SETTLE_SECONDS` (delay before acting, default 5), `SS_GUARD_SECONDS` (how long to
+keep re-checking afterwards, default 60, `0` turns it off), `SS_RESTORE=0` (don't restore this Mac's
+displays after a disconnect).
 
 Log: `~/Library/Logs/ss-maxres.log`
 
