@@ -83,11 +83,11 @@ struct Settings {
 }
 
 struct ModeSpec: Codable, Equatable {
-    var width: Int, height: Int, pixelWidth: Int, pixelHeight: Int, refresh: Int
+    var width: Int, height: Int, pixelWidth: Int, pixelHeight: Int, refresh: Double
 
     init(_ m: CGDisplayMode) {
         width = m.width; height = m.height; pixelWidth = m.pixelWidth; pixelHeight = m.pixelHeight
-        refresh = Int(m.refreshRate.rounded())
+        refresh = m.refreshRate  // exact, so 59.94 Hz and 60 Hz stay distinct
     }
     var hidpi: Bool { pixelWidth > width }
     /// How setup stores this mode as a resolution choice.
@@ -95,7 +95,7 @@ struct ModeSpec: Codable, Equatable {
     var text: String { "\(width)x\(height)\(hidpi ? " HiDPI" : "") (pixels \(pixelWidth)x\(pixelHeight))" }
     func matches(_ m: CGDisplayMode, refresh r: Bool = true) -> Bool {
         m.width == width && m.height == height && m.pixelWidth == pixelWidth &&
-            m.pixelHeight == pixelHeight && (!r || Int(m.refreshRate.rounded()) == refresh)
+            m.pixelHeight == pixelHeight && (!r || abs(m.refreshRate - refresh) < 0.01)
     }
 }
 
@@ -144,9 +144,11 @@ func displayName(_ id: CGDirectDisplayID) -> String {
     return "Display \(id)"
 }
 
-/// Identifies a physical display across reboots and reconnects.
+/// Identifies a physical display across reboots and reconnects. Many displays report serial
+/// number 0, so then the display ID is added to keep two identical monitors apart.
 func displayKey(_ id: CGDirectDisplayID) -> String {
-    "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(CGDisplaySerialNumber(id))"
+    let serial = CGDisplaySerialNumber(id)
+    return "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(serial)" + (serial == 0 ? "-\(id)" : "")
 }
 
 func isTarget(_ id: CGDirectDisplayID, _ pattern: String) -> Bool {
@@ -166,7 +168,7 @@ func usableModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
 
 func sameMode(_ a: CGDisplayMode, _ b: CGDisplayMode, refresh: Bool = true) -> Bool {
     a.width == b.width && a.height == b.height && a.pixelWidth == b.pixelWidth &&
-        a.pixelHeight == b.pixelHeight && (!refresh || Int(a.refreshRate) == Int(b.refreshRate))
+        a.pixelHeight == b.pixelHeight && (!refresh || abs(a.refreshRate - b.refreshRate) < 0.01)
 }
 
 func describe(_ m: CGDisplayMode) -> String {
@@ -332,6 +334,7 @@ func restorePlan(_ s: Settings, after: String, saved: State) -> [(CGDirectDispla
         let mode: CGDisplayMode?
         if setting == "previous" {
             guard let want = saved.baseline?[key]?.mode else { continue }
+            if let cur = CGDisplayCopyDisplayMode(id), want.matches(cur) { continue }
             let usable = usableModes(id)
             mode = usable.first { want.matches($0) } ?? usable.first { want.matches($0, refresh: false) }
         } else {
@@ -418,7 +421,7 @@ func cmdConfig() {
     let saved = loadState()
     if let b = saved.baseline, !b.isEmpty {
         print("Resolution of this Mac's displays before a session (used to restore):")
-        for d in b.values.sorted(by: { $0.name < $1.name }) { print("  \(d.name): \(d.mode.text) @\(d.mode.refresh)Hz") }
+        for d in b.values.sorted(by: { $0.name < $1.name }) { print("  \(d.name): \(d.mode.text) @\(fmt(d.mode.refresh))Hz") }
     }
 }
 
