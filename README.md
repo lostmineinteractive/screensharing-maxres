@@ -3,8 +3,12 @@
 A small macOS agent for the Mac you **screen-share into**. When a High Performance
 Screen Sharing session connects, it:
 
-1. switches the **Screen Sharing Virtual Display** to its largest available mode, then
+1. switches the **Screen Sharing Virtual Display** to its largest available mode, or to a
+   resolution you pick with `ss-maxres setup`, then
 2. turns on **Dynamic resolution** for that display.
+
+When the session ends, it puts this Mac's own displays back to the resolution they had before.
+`setup` can change all of this; see [Settings](#settings).
 
 It does both directly, with no clicking in System Settings and no Accessibility permission. Dynamic
 resolution is toggled with `SLSDisplaySetDynamicGeometryEnabled`, the private SkyLight
@@ -25,37 +29,68 @@ cd screensharing-maxres
 it uses the prebuilt universal (Intel + Apple Silicon) `ss-maxres` binary. It installs a per-user
 LaunchAgent (`local.ss-maxres`) that runs whenever you are logged in.
 
-Uninstall: `./install.sh uninstall`
+Uninstall: `./install.sh uninstall` (removes your settings too)
+
+## Settings
+
+```zsh
+ss-maxres setup
+```
+
+An interactive menu. Run it on the host. If a session is connected, it lists the resolutions that
+session's display offers. Otherwise it uses the list saved from the last session. You can also type
+a size. Settings are saved to `~/Library/Application Support/ss-maxres/config.json`, which the agent
+re-reads on every connect and disconnect, so no restart is needed. If you never run setup, the
+defaults below apply.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| Session resolution | max, a size from the list or typed (`2560x1440`, `2560x1440 HiDPI`), or leave unchanged | max |
+| Dynamic resolution | on (follows the viewer window), off (keeps the chosen size fixed), leave unchanged | on |
+| After disconnect | restore the resolution from before the session, leave it as is, or a resolution you pick for each of this Mac's displays | restore |
+| Wait before acting | seconds after the session display appears | 5 |
+| Re-check window | seconds to keep re-applying if macOS undoes the change (0 = off) | 60 |
+| Display name match | regex for the session display's name | `Screen Sharing\|Virtual` |
+| Agent | on, or off to pause it without uninstalling | on |
+
+Notes:
+- With dynamic resolution on, macOS resizes the display to fit the viewer window, so a chosen size
+  only lasts until it does. Turn dynamic resolution off to keep a size fixed.
+- The sizes on offer depend on the viewing Mac. If the chosen size isn't offered, it uses the same
+  size at the other density, then the largest size that fits inside it, then max.
 
 ## How it works
 
 - Listens for display reconfiguration events, and also polls every 10 s as a backup.
-- When a display whose name matches `Screen Sharing|Virtual` appears, it waits until the display
-  has been online for 5 s, then picks the mode with the largest "looks like" size. Ties go to more pixels, then the higher refresh rate.
-  It applies that mode and enables dynamic resolution.
-- For the next 60 s it checks the display every 3 s. If macOS has reverted the change (dynamic
-  resolution switched off, or the mode is no longer max while dynamic resolution is unavailable),
-  it applies the change again. Once dynamic resolution is on, the mode follows the client window and
-  is left alone.
-- After that window it leaves the display alone, so manual changes later in the session stick.
-  Reconnecting applies it again.
-- While no session is connected it remembers the resolution of each of this Mac's own displays.
-  When the session display goes away, it waits 5 s and puts any display whose resolution changed
-  back to what it was, re-checking for 60 s in case macOS changes it again.
+- When a display whose name matches the display name match appears, it waits until the display has
+  been online for the "wait before acting" time. It then sets the chosen resolution, where max means
+  the largest "looks like" size (ties go to more pixels, then the higher refresh rate), and sets
+  dynamic resolution as configured.
+- For the re-check window afterwards it checks every 3 s and applies the settings again if macOS
+  reverted them. While dynamic resolution is on, the mode follows the client window and is left alone.
+  After the window, manual changes during the session stick.
+- While no session is connected, it records each of this Mac's own displays' resolution in
+  `state.json`, so the record survives a restart. When the session display goes away, it waits, then
+  applies the "after disconnect" choice, re-checking for the re-check window.
 - Only High Performance sessions create a virtual display. Standard connections are ignored.
 
 ## Commands
 
 ```zsh
-ss-maxres list    # every display: name, current mode, max mode, dynamic support/state
-ss-maxres apply   # apply once to a matching display that is online now
-ss-maxres watch   # run continuously (what the LaunchAgent does)
+ss-maxres setup     # choose the resolution and other options
+ss-maxres config    # show the settings in effect and the saved pre-session resolutions
+ss-maxres list      # every display: name, current mode, max mode, dynamic support/state
+ss-maxres apply     # apply the settings once to a session display that is online now
+ss-maxres restore   # put this Mac's displays back now, as after a disconnect
+ss-maxres watch     # run continuously (what the LaunchAgent does)
 ```
 
-Environment variables: `SS_DISPLAY_MATCH` (name regex), `SS_ENABLE_DYNAMIC=0` (skip the
-dynamic step), `SS_SETTLE_SECONDS` (delay before acting, default 5), `SS_GUARD_SECONDS` (how long to
-keep re-checking afterwards, default 60, `0` turns it off), `SS_RESTORE=0` (don't restore this Mac's
-displays after a disconnect).
+If `ss-maxres` isn't on your PATH, see the last lines `install.sh` printed, or run
+`./ss-maxres` from this folder.
+
+Environment variables override the settings for testing: `SS_DISPLAY_MATCH`,
+`SS_ENABLE_DYNAMIC=0`, `SS_SETTLE_SECONDS`, `SS_GUARD_SECONDS`, `SS_RESTORE=0`, and `SS_DIR` (settings
+folder).
 
 Log: `~/Library/Logs/ss-maxres.log`
 

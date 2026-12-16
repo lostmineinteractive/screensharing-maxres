@@ -9,12 +9,14 @@ SRC=${0:A:h}
 DEST="$HOME/Library/Application Support/ss-maxres"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/ss-maxres.log"
+LINK=/usr/local/bin/ss-maxres
 
 launchctl bootout "gui/$UID/$LABEL" 2>/dev/null || true
 
 if [[ "${1:-}" == uninstall ]]; then
   rm -f "$PLIST"; rm -rf "$DEST"
-  echo "Uninstalled. (Log left at $LOG)"; exit 0
+  [[ -L $LINK && "$(readlink "$LINK")" == "$DEST/ss-maxres" ]] && rm -f "$LINK"
+  echo "Uninstalled, settings included. (Log left at $LOG)"; exit 0
 fi
 
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
@@ -51,3 +53,12 @@ EOF
 
 launchctl bootstrap "gui/$UID" "$PLIST"
 echo "Installed and running. Log: $LOG"
+
+# Put `ss-maxres` on the PATH if /usr/local/bin is writable without sudo.
+if [[ -d ${LINK:h} && -w ${LINK:h} ]] && { [[ ! -e $LINK ]] || [[ -L $LINK ]]; }; then
+  ln -sf "$DEST/ss-maxres" "$LINK"
+  echo "Choose a resolution and other options with: ss-maxres setup"
+else
+  echo "Choose a resolution and other options with: \"$DEST/ss-maxres\" setup"
+  echo "(or ./ss-maxres setup from this folder; to shorten it: sudo ln -sf \"$DEST/ss-maxres\" $LINK)"
+fi
